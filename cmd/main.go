@@ -76,14 +76,3 @@ func Init() {
 func main() {
 	Init()
 }
-
-func loadConfig(path string) (*viper.Viper, error) {
-	config := viper.New()
-	config.SetConfigFile(path)
-
-	if err := config.ReadInConfig(); err != nil {
-		return nil, fmt.Errorf("read config file %q: %w", path, err)
-	}
-
-	return config, nil
-}
