@@ -35,10 +35,11 @@ func Init() {
 		panic(fmt.Errorf("Fatal: error config files: %w", err))
 	}
 
-	DataRoot, ok := (viper.Get("data.rootdir")).(string)
-	if ok != true {
+	dataRoot, ok := (viper.Get("data.rootdir")).(string)
+	if !ok {
 		panic(fmt.Errorf("Fatal: Unable to find data root"))
 	}
+	DataRoot = dataRoot
 
 	dbHost, ok = (viper.Get("data.db.host")).(string)
 	dbPort, ok = (viper.Get("data.db.port")).(string)

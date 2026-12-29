@@ -1,41 +1,78 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/spf13/viper"
 )
 
-func TestLoadConfig(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte("app:\n  name: recipes\n"), 0o600); err != nil {
-		t.Fatalf("write config file: %v", err)
+func TestInitLoadsConfiguration(t *testing.T) {
+	root := t.TempDir()
+	resourceDir := filepath.Join(root, "resource")
+	dataRoot := filepath.Join(root, "data")
+	for _, dir := range []string{resourceDir, dataRoot} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatalf("create directory: %v", err)
+		}
 	}
 
-	config, err := loadConfig(path)
+	config := strings.Join([]string{
+		fmt.Sprintf("data.rootdir=%s", dataRoot),
+		"data.db.host=localhost",
+		"data.db.port=3306",
+		"data.db.user=test-user",
+		"data.db.password=test-password",
+	}, "\n")
+	if err := os.WriteFile(filepath.Join(resourceDir, "config.properties"), []byte(config), 0o600); err != nil {
+		t.Fatalf("write private config: %v", err)
+	}
+
+	publicConfig := "data.recipe.version=1.2.3\n"
+	if err := os.WriteFile(filepath.Join(dataRoot, "public_config.properties"), []byte(publicConfig), 0o600); err != nil {
+		t.Fatalf("write public config: %v", err)
+	}
+
+	originalDir, err := os.Getwd()
 	if err != nil {
-		t.Fatalf("load config: %v", err)
+		t.Fatalf("get working directory: %v", err)
 	}
-
-	if got := config.GetString("app.name"); got != "recipes" {
-		t.Errorf("config app.name = %q, want %q", got, "recipes")
+	if err := os.Chdir(root); err != nil {
+		t.Fatalf("change working directory: %v", err)
 	}
-}
+	t.Cleanup(func() {
+		if err := os.Chdir(originalDir); err != nil {
+			t.Errorf("restore working directory: %v", err)
+		}
+	})
 
-func TestLoadConfigMissingFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "missing.yaml")
-	if _, err := loadConfig(path); err == nil {
-		t.Fatal("load config succeeded for a missing file")
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+
+	Init()
+
+	if DataRoot != dataRoot {
+		t.Errorf("DataRoot = %q, want %q", DataRoot, dataRoot)
 	}
-}
-
-func TestLoadConfigMalformedFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte("app: ["), 0o600); err != nil {
-		t.Fatalf("write config file: %v", err)
+	if dbHost != "localhost" {
+		t.Errorf("dbHost = %q, want %q", dbHost, "localhost")
 	}
-
-	if _, err := loadConfig(path); err == nil {
-		t.Fatal("load config succeeded for malformed YAML")
+	if dbPort != "3306" {
+		t.Errorf("dbPort = %q, want %q", dbPort, "3306")
+	}
+	if dbUser != "test-user" {
+		t.Errorf("dbUser = %q, want %q", dbUser, "test-user")
+	}
+	if rVersion != "1.2.3" {
+		t.Errorf("rVersion = %q, want %q", rVersion, "1.2.3")
+	}
+	if GL == nil || GL_File == nil {
+		t.Error("Init did not initialize both loggers")
+	}
+	if _, err := os.Stat(filepath.Join(dataRoot, "Recipe.log")); err != nil {
+		t.Errorf("Init did not create the log file: %v", err)
 	}
 }
