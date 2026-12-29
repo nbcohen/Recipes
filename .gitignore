@@ -1,0 +1,8 @@
+# Compiled Go binaries
+main
+*.exe
+*.test
+*.out
+
+# Environment files
+.env
