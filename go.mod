@@ -2,7 +2,11 @@ module aikisoft/recipe
 
 go 1.27.5
 
-require github.com/spf13/viper v1.21.0
+require (
+	github.com/go-chi/chi/v5 v5.5.0
+	github.com/spf13/viper v1.21.0
+	gopkg.in/natefinch/lumberjack.v2 v2.2.1
+)
 
 require (
 	github.com/fsnotify/fsnotify v1.9.0 // indirect

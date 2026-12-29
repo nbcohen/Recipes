@@ -28,3 +28,14 @@ func TestLoadConfigMissingFile(t *testing.T) {
 		t.Fatal("load config succeeded for a missing file")
 	}
 }
+
+func TestLoadConfigMalformedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("app: ["), 0o600); err != nil {
+		t.Fatalf("write config file: %v", err)
+	}
+
+	if _, err := loadConfig(path); err == nil {
+		t.Fatal("load config succeeded for malformed YAML")
+	}
+}
