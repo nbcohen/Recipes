@@ -17,12 +17,16 @@
       <a class="rounded text-xl font-bold tracking-wide focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
          href="/" aria-label="AIKISOFT Recipes home">AIKISOFT <span class="font-normal">Recipes</span></a>
       {{if .LoggedIn}}
-        <form action="/logout" class="flex items-center gap-4" method="post">
-          <input name="csrf_token" type="hidden" value="{{.CSRFToken}}">
+        <div class="flex items-center gap-4">
           <span class="hidden text-sm sm:inline">Signed in as {{.FirstName}}</span>
-          <button class="rounded px-3 py-2 font-semibold text-white underline decoration-2 underline-offset-4 hover:text-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                  type="submit">Log out</button>
-        </form>
+          <a class="rounded px-3 py-2 font-semibold text-white hover:text-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+             href="/recipes">Recipes</a>
+          <form action="/logout" method="post">
+            <input name="csrf_token" type="hidden" value="{{.CSRFToken}}">
+            <button class="rounded px-3 py-2 font-semibold text-white underline decoration-2 underline-offset-4 hover:text-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    type="submit">Log out</button>
+          </form>
+        </div>
       {{else}}
         <div class="flex items-center gap-2">
           <a class="rounded px-3 py-2 font-semibold text-white hover:text-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"

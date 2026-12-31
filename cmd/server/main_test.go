@@ -2,8 +2,6 @@ package main
 
 import (
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,29 +9,6 @@ import (
 
 	"github.com/spf13/viper"
 )
-
-func TestHomePage(t *testing.T) {
-	router, _, _ := newTestRouter(t)
-	request := httptest.NewRequest(http.MethodGet, "/", nil)
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, request)
-
-	if response.Code != http.StatusOK {
-		t.Fatalf("GET / status = %d, want %d", response.Code, http.StatusOK)
-	}
-	if got := response.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
-		t.Errorf("Content-Type = %q, want %q", got, "text/html; charset=utf-8")
-	}
-	body := response.Body.String()
-	for _, content := range []string{"Recipes worth sharing", "Sign in", "Create account"} {
-		if !strings.Contains(body, content) {
-			t.Errorf("GET / response does not contain %q", content)
-		}
-	}
-	if strings.Contains(body, "Log out") {
-		t.Error("logged-out home page contains a logout button")
-	}
-}
 
 func TestInitLoadsConfiguration(t *testing.T) {
 	root := t.TempDir()

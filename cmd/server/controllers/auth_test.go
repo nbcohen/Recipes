@@ -1,4 +1,4 @@
-package main
+package controllers
 
 import (
 	"context"
@@ -9,34 +9,44 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"aikisoft/recipe/cmd/server/models"
 )
 
 type memoryAccountStore struct {
 	mu       sync.Mutex
-	accounts map[string]storedAccount
+	accounts map[string]models.StoredAccount
 	nextID   int64
 }
 
-func newMemoryAccountStore() *memoryAccountStore {
-	return &memoryAccountStore{accounts: make(map[string]storedAccount)}
+type memoryRecipeStore struct {
+	recipes []models.Recipe
 }
 
-func (s *memoryAccountStore) createAccount(_ context.Context, username, firstName, lastName, passwordHash string) (account, error) {
+func (s memoryRecipeStore) ListRecipes(context.Context) ([]models.Recipe, error) {
+	return append([]models.Recipe(nil), s.recipes...), nil
+}
+
+func newMemoryAccountStore() *memoryAccountStore {
+	return &memoryAccountStore{accounts: make(map[string]models.StoredAccount)}
+}
+
+func (s *memoryAccountStore) CreateAccount(_ context.Context, username, firstName, lastName, passwordHash string) (models.Account, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if _, exists := s.accounts[username]; exists {
-		return account{}, errUsernameTaken
+		return models.Account{}, models.ErrUsernameTaken
 	}
 	s.nextID++
-	user := account{
+	user := models.Account{
 		ID:        s.nextID,
 		Username:  username,
 		FirstName: firstName,
 		LastName:  lastName,
 		Role:      "user",
 	}
-	s.accounts[username] = storedAccount{
+	s.accounts[username] = models.StoredAccount{
 		Account:      user,
 		PasswordHash: passwordHash,
 		IsActive:     true,
@@ -44,13 +54,13 @@ func (s *memoryAccountStore) createAccount(_ context.Context, username, firstNam
 	return user, nil
 }
 
-func (s *memoryAccountStore) accountByUsername(_ context.Context, username string) (storedAccount, error) {
+func (s *memoryAccountStore) AccountByUsername(_ context.Context, username string) (models.StoredAccount, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	user, exists := s.accounts[username]
 	if !exists {
-		return storedAccount{}, sql.ErrNoRows
+		return models.StoredAccount{}, sql.ErrNoRows
 	}
 	return user, nil
 }
@@ -59,8 +69,11 @@ func newTestRouter(t *testing.T) (http.Handler, *sessionManager, *memoryAccountS
 	t.Helper()
 
 	store := newMemoryAccountStore()
+	recipes := memoryRecipeStore{recipes: []models.Recipe{
+		{ID: 1, Title: "Test Soup", Description: "A test recipe.", PrepTimeMinutes: 10, CookTimeMinutes: 20},
+	}}
 	sessions := newSessionManager(true)
-	router, err := newRouter(store, sessions)
+	router, err := newRouter(store, recipes, sessions)
 	if err != nil {
 		t.Fatalf("create router: %v", err)
 	}
@@ -95,7 +108,7 @@ func TestRegistrationLoginAndLogout(t *testing.T) {
 	if !ok || authSession.Account == nil {
 		t.Fatal("registration did not create an authenticated session")
 	}
-	created, err := store.accountByUsername(context.Background(), "test_user")
+	created, err := store.AccountByUsername(context.Background(), "test_user")
 	if err != nil {
 		t.Fatalf("find registered account: %v", err)
 	}
@@ -115,6 +128,20 @@ func TestRegistrationLoginAndLogout(t *testing.T) {
 	}
 	if strings.Contains(homeResponse.Body.String(), "Create an account") {
 		t.Error("authenticated home page still shows account creation")
+	}
+	if !strings.Contains(homeResponse.Body.String(), `href="/recipes"`) {
+		t.Error("authenticated home page does not show the recipes menu link")
+	}
+
+	recipeRequest := httptest.NewRequest(http.MethodGet, "/recipes", nil)
+	recipeRequest.AddCookie(authCookie)
+	recipeResponse := httptest.NewRecorder()
+	router.ServeHTTP(recipeResponse, recipeRequest)
+	if recipeResponse.Code != http.StatusOK {
+		t.Fatalf("authenticated GET /recipes status = %d, want %d", recipeResponse.Code, http.StatusOK)
+	}
+	if !strings.Contains(recipeResponse.Body.String(), "Test Soup") {
+		t.Error("recipe list does not display the stored recipe")
 	}
 
 	logoutResponse := submitForm(router, "/logout", authCookie, url.Values{
@@ -170,6 +197,19 @@ func TestRegistrationRejectsInvalidCSRFToken(t *testing.T) {
 	}
 }
 
+func TestRecipeListRequiresLogin(t *testing.T) {
+	router, _, _ := newTestRouter(t)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/recipes", nil))
+
+	if response.Code != http.StatusSeeOther {
+		t.Fatalf("logged-out GET /recipes status = %d, want %d", response.Code, http.StatusSeeOther)
+	}
+	if got := response.Header().Get("Location"); got != "/" {
+		t.Errorf("logged-out GET /recipes redirect = %q, want %q", got, "/")
+	}
+}
+
 func responseCookie(t *testing.T, response *httptest.ResponseRecorder) *http.Cookie {
 	t.Helper()
 	for _, cookie := range response.Result().Cookies() {
@@ -198,4 +238,4 @@ func submitForm(router http.Handler, path string, cookie *http.Cookie, values ur
 	return response
 }
 
-var _ accountStore = (*memoryAccountStore)(nil)
+var _ models.AccountStore = (*memoryAccountStore)(nil)

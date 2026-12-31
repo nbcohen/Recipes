@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"aikisoft/recipe/cmd/server/controllers"
+	"aikisoft/recipe/cmd/server/models"
 	"aikisoft/recipe/sLogger"
 
 	"github.com/go-chi/chi/v5"
@@ -103,7 +105,11 @@ func run() error {
 	}
 	defer db.Close()
 
-	router, err := newRouter(mysqlAccountStore{db: db}, newSessionManager(secureCookies))
+	router, err := controllers.NewRouter(
+		models.NewMySQLAccountStore(db),
+		models.NewMySQLRecipeStore(db),
+		secureCookies,
+	)
 	if err != nil {
 		return fmt.Errorf("create router: %w", err)
 	}

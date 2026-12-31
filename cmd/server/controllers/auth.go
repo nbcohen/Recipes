@@ -1,15 +1,13 @@
-package main
+package controllers
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"html/template"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -18,10 +16,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	templatefiles "aikisoft/recipe/templates"
+	"aikisoft/recipe/cmd/server/models"
+	"aikisoft/recipe/cmd/server/views"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-sql-driver/mysql"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -32,86 +30,13 @@ const (
 )
 
 var (
-	errUsernameTaken      = errors.New("username already exists")
 	errInvalidCredentials = errors.New("invalid username or password")
 	usernamePattern       = regexp.MustCompile(`^[a-zA-Z0-9_.-]{3,64}$`)
 )
 
-type account struct {
-	ID        int64
-	Username  string
-	FirstName string
-	LastName  string
-	Role      string
-}
-
-type storedAccount struct {
-	Account      account
-	PasswordHash string
-	IsActive     bool
-}
-
-type accountStore interface {
-	createAccount(context.Context, string, string, string, string) (account, error)
-	accountByUsername(context.Context, string) (storedAccount, error)
-}
-
-type mysqlAccountStore struct {
-	db *sql.DB
-}
-
-func (s mysqlAccountStore) createAccount(ctx context.Context, username, firstName, lastName, passwordHash string) (account, error) {
-	result, err := s.db.ExecContext(ctx,
-		`INSERT INTO users (username, password_hash, first_name, last_name)
-		 VALUES (?, ?, ?, ?)`,
-		username, passwordHash, firstName, lastName,
-	)
-	if err != nil {
-		var mysqlErr *mysql.MySQLError
-		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
-			return account{}, errUsernameTaken
-		}
-		return account{}, fmt.Errorf("insert account: %w", err)
-	}
-
-	id, err := result.LastInsertId()
-	if err != nil {
-		return account{}, fmt.Errorf("get created account ID: %w", err)
-	}
-
-	return account{
-		ID:        id,
-		Username:  username,
-		FirstName: firstName,
-		LastName:  lastName,
-		Role:      "user",
-	}, nil
-}
-
-func (s mysqlAccountStore) accountByUsername(ctx context.Context, username string) (storedAccount, error) {
-	var stored storedAccount
-	err := s.db.QueryRowContext(ctx,
-		`SELECT id, username, first_name, last_name, role, password_hash, is_active
-		 FROM users WHERE username = ? LIMIT 1`,
-		username,
-	).Scan(
-		&stored.Account.ID,
-		&stored.Account.Username,
-		&stored.Account.FirstName,
-		&stored.Account.LastName,
-		&stored.Account.Role,
-		&stored.PasswordHash,
-		&stored.IsActive,
-	)
-	if err != nil {
-		return storedAccount{}, fmt.Errorf("find account by username: %w", err)
-	}
-	return stored, nil
-}
-
 type authSession struct {
 	CSRFToken string
-	Account   *account
+	Account   *models.Account
 	ExpiresAt time.Time
 }
 
@@ -128,7 +53,7 @@ func newSessionManager(secureCookie bool) *sessionManager {
 	}
 }
 
-func (m *sessionManager) create(user *account) (string, authSession, error) {
+func (m *sessionManager) create(user *models.Account) (string, authSession, error) {
 	token, err := randomToken()
 	if err != nil {
 		return "", authSession{}, fmt.Errorf("generate session token: %w", err)
@@ -145,7 +70,7 @@ func (m *sessionManager) create(user *account) (string, authSession, error) {
 	return token, session, nil
 }
 
-func (m *sessionManager) rotate(oldToken string, user *account) (string, authSession, error) {
+func (m *sessionManager) rotate(oldToken string, user *models.Account) (string, authSession, error) {
 	token, err := randomToken()
 	if err != nil {
 		return "", authSession{}, fmt.Errorf("generate session token: %w", err)
@@ -217,7 +142,7 @@ func (m *sessionManager) clearCookie(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func newAuthSession(user *account) (authSession, error) {
+func newAuthSession(user *models.Account) (authSession, error) {
 	csrfToken, err := randomToken()
 	if err != nil {
 		return authSession{}, fmt.Errorf("generate CSRF token: %w", err)
@@ -237,25 +162,23 @@ func randomToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(value), nil
 }
 
-type pageData struct {
-	Errors    []string
-	CSRFToken string
-	LoggedIn  bool
-	FirstName string
-	Username  string
-}
-
 type authHandler struct {
-	store     accountStore
+	accounts  models.AccountStore
+	recipes   models.RecipeStore
 	sessions  *sessionManager
-	page      *template.Template
+	renderer  *views.Renderer
 	dummyHash []byte
 }
 
-func newRouter(store accountStore, sessions *sessionManager) (chi.Router, error) {
-	page, err := template.ParseFS(templatefiles.FS, "home_improved.gohtml", "tailwind_improved.gohtml")
+// NewRouter creates the HTTP routes for account and recipe pages.
+func NewRouter(accounts models.AccountStore, recipes models.RecipeStore, secureCookie bool) (chi.Router, error) {
+	return newRouter(accounts, recipes, newSessionManager(secureCookie))
+}
+
+func newRouter(accounts models.AccountStore, recipes models.RecipeStore, sessions *sessionManager) (chi.Router, error) {
+	renderer, err := views.NewRenderer()
 	if err != nil {
-		return nil, fmt.Errorf("parse HTML templates: %w", err)
+		return nil, err
 	}
 
 	dummyPassword, err := randomToken()
@@ -268,17 +191,40 @@ func newRouter(store accountStore, sessions *sessionManager) (chi.Router, error)
 	}
 
 	handler := &authHandler{
-		store:     store,
+		accounts:  accounts,
+		recipes:   recipes,
 		sessions:  sessions,
-		page:      page,
+		renderer:  renderer,
 		dummyHash: dummyHash,
 	}
 	router := chi.NewRouter()
 	router.Get("/", handler.home)
+	router.Get("/recipes", handler.recipeList)
 	router.Post("/login", handler.login)
 	router.Post("/register", handler.register)
 	router.Post("/logout", handler.logout)
 	return router, nil
+}
+
+func (h *authHandler) recipeList(w http.ResponseWriter, r *http.Request) {
+	_, session, err := h.sessionForRequest(w, r)
+	if err != nil {
+		slog.Error("load visitor session", "error", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	if session.Account == nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+
+	recipes, err := h.recipes.ListRecipes(r.Context())
+	if err != nil {
+		slog.Error("load recipe list", "error", err)
+		h.renderRecipes(w, session, nil, http.StatusInternalServerError, []string{"Unable to load recipes right now."})
+		return
+	}
+	h.renderRecipes(w, session, recipes, http.StatusOK, nil)
 }
 
 func (h *authHandler) home(w http.ResponseWriter, r *http.Request) {
@@ -305,7 +251,7 @@ func (h *authHandler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stored, err := h.store.accountByUsername(r.Context(), username)
+	stored, err := h.accounts.AccountByUsername(r.Context(), username)
 	if errors.Is(err, sql.ErrNoRows) {
 		h.compareDummyPassword(password)
 		h.renderHome(w, session, http.StatusUnauthorized, []string{errInvalidCredentials.Error()})
@@ -364,8 +310,8 @@ func (h *authHandler) register(w http.ResponseWriter, r *http.Request) {
 		h.renderHome(w, session, http.StatusInternalServerError, []string{"Unable to create your account right now."})
 		return
 	}
-	user, err := h.store.createAccount(r.Context(), username, firstName, lastName, string(passwordHash))
-	if errors.Is(err, errUsernameTaken) {
+	user, err := h.accounts.CreateAccount(r.Context(), username, firstName, lastName, string(passwordHash))
+	if errors.Is(err, models.ErrUsernameTaken) {
 		h.renderHome(w, session, http.StatusConflict, []string{"That username is already in use."})
 		return
 	}
@@ -433,29 +379,29 @@ func (h *authHandler) sessionForRequest(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *authHandler) renderHome(w http.ResponseWriter, session authSession, status int, errors []string) {
-	data := pageData{
-		Errors:    errors,
-		CSRFToken: session.CSRFToken,
-	}
-	if session.Account != nil {
-		data.LoggedIn = true
-		data.FirstName = session.Account.FirstName
-		data.Username = session.Account.Username
-	}
-
+	data := pageDataForSession(session, errors)
 	var body bytes.Buffer
-	if err := h.page.ExecuteTemplate(&body, "home_improved.gohtml", data); err != nil {
+	if err := h.renderer.RenderHome(&body, data); err != nil {
 		slog.Error("render home page", "error", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	if _, err := w.Write(body.Bytes()); err != nil {
-		slog.Error("write home page response", "error", err)
+	writeHTMLResponse(w, body.Bytes(), status)
+}
+
+func (h *authHandler) renderRecipes(w http.ResponseWriter, session authSession, recipes []models.Recipe, status int, errors []string) {
+	data := views.RecipesPageData{
+		PageData: pageDataForSession(session, errors),
+		Recipes:  recipes,
 	}
+
+	var body bytes.Buffer
+	if err := h.renderer.RenderRecipes(&body, data); err != nil {
+		slog.Error("render recipe list", "error", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	writeHTMLResponse(w, body.Bytes(), status)
 }
 
 func (h *authHandler) compareDummyPassword(password string) {
@@ -478,10 +424,25 @@ func validName(name string) bool {
 	return name != "" && utf8.ValidString(name) && utf8.RuneCountInString(name) <= 100
 }
 
-func newPageTemplate() (*template.Template, error) {
-	page, err := template.ParseFS(templatefiles.FS, "home_improved.gohtml", "tailwind_improved.gohtml")
-	if err != nil {
-		return nil, fmt.Errorf("parse HTML templates: %w", err)
+func pageDataForSession(session authSession, errors []string) views.PageData {
+	data := views.PageData{
+		Errors:    errors,
+		CSRFToken: session.CSRFToken,
 	}
-	return page, nil
+	if session.Account != nil {
+		data.LoggedIn = true
+		data.FirstName = session.Account.FirstName
+		data.Username = session.Account.Username
+	}
+	return data
+}
+
+func writeHTMLResponse(w http.ResponseWriter, body []byte, status int) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	if _, err := w.Write(body); err != nil {
+		slog.Error("write HTML response", "error", err)
+	}
 }
