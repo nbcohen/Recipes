@@ -8,4 +8,4 @@ main
 .env
 #
 # Config files
-#*.properties
+*.properties
