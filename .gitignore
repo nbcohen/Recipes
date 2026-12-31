@@ -6,3 +6,6 @@ main
 
 # Environment files
 .env
+#
+# Config files
+#*.properties
