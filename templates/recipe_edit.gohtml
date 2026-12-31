@@ -1,0 +1,197 @@
+{{template "header" .}}
+<main class="mx-auto max-w-4xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8" id="main-content">
+  {{if .IsNew}}
+    <a class="font-semibold text-blue-800 underline underline-offset-4 hover:text-blue-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800"
+       href="/recipes">Back to recipes</a>
+  {{else}}
+    <a class="font-semibold text-blue-800 underline underline-offset-4 hover:text-blue-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800"
+       href="/recipes/{{.Editor.Details.ID}}">Cancel and return to recipe</a>
+  {{end}}
+
+  <header class="mt-8 border-b border-slate-200 pb-8">
+    <p class="font-semibold uppercase tracking-widest text-blue-800">AIKISOFT Recipes</p>
+    <h1 class="mt-3 text-4xl font-bold tracking-tight text-slate-950 sm:text-5xl">{{if .IsNew}}New recipe{{else}}Edit recipe{{end}}</h1>
+    {{if not .IsNew}}<p class="mt-3 text-lg text-slate-700">{{.Editor.Details.Title}}</p>{{end}}
+  </header>
+
+  {{if .Errors}}
+    <section aria-labelledby="edit-errors-title" class="mt-8 rounded-lg border border-red-300 bg-red-50 p-5 text-red-900" role="alert">
+      <h2 class="font-semibold" id="edit-errors-title">Please correct the following</h2>
+      <ul class="mt-2 list-disc space-y-1 pl-6">
+        {{range .Errors}}<li>{{.}}</li>{{end}}
+      </ul>
+    </section>
+  {{end}}
+
+  <form action="{{if .IsNew}}/recipes/new{{else}}/recipes/{{.Editor.Details.ID}}/edit{{end}}" class="mt-8 space-y-10" method="post">
+    <input name="csrf_token" type="hidden" value="{{.CSRFToken}}">
+
+    <section aria-labelledby="recipe-fields-title" class="space-y-5">
+      <h2 class="text-2xl font-semibold text-slate-950" id="recipe-fields-title">Recipe details</h2>
+      <div>
+        <label class="block text-sm font-semibold text-slate-800" for="recipe-title">Name</label>
+        <input autocomplete="off" class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-950 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700"
+               id="recipe-title" maxlength="200" name="title" required value="{{.Form.Title}}">
+      </div>
+      <div>
+        <label class="block text-sm font-semibold text-slate-800" for="recipe-description">Description</label>
+        <textarea class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-950 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700"
+                  id="recipe-description" name="description" rows="4">{{.Form.Description}}</textarea>
+      </div>
+      <div class="grid gap-5 sm:grid-cols-3">
+        <div>
+          <label class="block text-sm font-semibold text-slate-800" for="recipe-servings">Servings</label>
+          <input class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-950 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700"
+                 id="recipe-servings" min="0" max="65535" name="servings" type="number" value="{{.Form.Servings}}">
+        </div>
+        <div>
+          <label class="block text-sm font-semibold text-slate-800" for="recipe-prep-time">Prep time (minutes)</label>
+          <input class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-950 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700"
+                 id="recipe-prep-time" min="0" max="65535" name="prep_time_minutes" type="number" value="{{.Form.PrepTimeMinutes}}">
+        </div>
+        <div>
+          <label class="block text-sm font-semibold text-slate-800" for="recipe-cook-time">Cook time (minutes)</label>
+          <input class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-950 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700"
+                 id="recipe-cook-time" min="0" max="65535" name="cook_time_minutes" type="number" value="{{.Form.CookTimeMinutes}}">
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="ingredients-title">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-2xl font-semibold text-slate-950" id="ingredients-title">Ingredients</h2>
+        <button class="rounded-md border border-blue-300 px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800"
+                data-add-row="ingredients" type="button">Add ingredient</button>
+      </div>
+      <div class="mt-4 space-y-4" data-edit-list="ingredients">
+        {{range $row := .Form.Ingredients}}
+          <div class="rounded-lg border border-slate-200 bg-white p-4" data-edit-row>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label class="block text-sm font-semibold text-slate-800">Ingredient
+                  <select class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" name="ingredient_id">
+                    <option value="">Select ingredient</option>
+                    {{range $.Editor.AvailableIngredients}}
+                      <option value="{{.ID}}" {{if eq (printf "%d" .ID) $row.IngredientID}}selected{{end}}>{{.Name}}</option>
+                    {{end}}
+                  </select>
+                </label>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <label class="block text-sm font-semibold text-slate-800">Quantity
+                  <input class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" min="0" name="ingredient_quantity" step="0.001" type="number" value="{{$row.Quantity}}">
+                </label>
+                <label class="block text-sm font-semibold text-slate-800">Unit
+                  <select class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" name="unit_id">
+                    <option value="">Select unit</option>
+                    {{range $.Editor.Units}}
+                      <option value="{{.ID}}" {{if eq (printf "%d" .ID) $row.UnitID}}selected{{end}}>{{.Name}}</option>
+                    {{end}}
+                  </select>
+                </label>
+              </div>
+              <label class="block text-sm font-semibold text-slate-800 sm:col-span-2">Preparation note
+                <input class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" maxlength="255" name="preparation_note" value="{{$row.PreparationNote}}">
+              </label>
+            </div>
+            <button class="mt-3 text-sm font-semibold text-red-800 underline underline-offset-2" data-remove-row type="button">Remove ingredient</button>
+          </div>
+        {{end}}
+      </div>
+    </section>
+
+    <section aria-labelledby="instructions-title">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-2xl font-semibold text-slate-950" id="instructions-title">Instructions</h2>
+        <button class="rounded-md border border-blue-300 px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800"
+                data-add-row="instructions" type="button">Add instruction</button>
+      </div>
+      <ol class="mt-4 list-none space-y-4 p-0" data-edit-list="instructions">
+        {{range $row := .Form.Instructions}}
+          <li class="rounded-lg border border-slate-200 bg-white p-4" data-edit-row>
+            <label class="block text-sm font-semibold text-slate-800">Instruction
+              <textarea class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" name="instruction" rows="3">{{$row.Instruction}}</textarea>
+            </label>
+            <label class="mt-3 block max-w-xs text-sm font-semibold text-slate-800">Duration (minutes)
+              <input class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" max="65535" min="0" name="duration_minutes" type="number" value="{{$row.DurationMinutes}}">
+            </label>
+            <button class="mt-3 text-sm font-semibold text-red-800 underline underline-offset-2" data-remove-row type="button">Remove instruction</button>
+          </li>
+        {{end}}
+      </ol>
+    </section>
+
+    <div class="flex flex-wrap gap-3 border-t border-slate-200 pt-6">
+      <button class="rounded-md bg-blue-800 px-5 py-3 font-semibold text-white hover:bg-blue-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800"
+              type="submit">{{if .IsNew}}Create recipe{{else}}Save recipe{{end}}</button>
+      <a class="rounded-md border border-slate-300 px-5 py-3 font-semibold text-slate-800 hover:bg-slate-50"
+         href="{{if .IsNew}}/recipes{{else}}/recipes/{{.Editor.Details.ID}}{{end}}">Cancel</a>
+    </div>
+  </form>
+
+  <template id="ingredients-row-template">
+    <div class="rounded-lg border border-slate-200 bg-white p-4" data-edit-row>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <label class="block text-sm font-semibold text-slate-800">Ingredient
+          <select class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" name="ingredient_id">
+            <option value="">Select ingredient</option>
+            {{range .Editor.AvailableIngredients}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+          </select>
+        </label>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="block text-sm font-semibold text-slate-800">Quantity
+            <input class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" min="0" name="ingredient_quantity" step="0.001" type="number">
+          </label>
+          <label class="block text-sm font-semibold text-slate-800">Unit
+            <select class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" name="unit_id">
+              <option value="">Select unit</option>
+              {{range .Editor.Units}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+            </select>
+          </label>
+        </div>
+        <label class="block text-sm font-semibold text-slate-800 sm:col-span-2">Preparation note
+          <input class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" maxlength="255" name="preparation_note">
+        </label>
+      </div>
+      <button class="mt-3 text-sm font-semibold text-red-800 underline underline-offset-2" data-remove-row type="button">Remove ingredient</button>
+    </div>
+  </template>
+
+  <template id="instructions-row-template">
+    <li class="rounded-lg border border-slate-200 bg-white p-4" data-edit-row>
+      <label class="block text-sm font-semibold text-slate-800">Instruction
+        <textarea class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" name="instruction" rows="3"></textarea>
+      </label>
+      <label class="mt-3 block max-w-xs text-sm font-semibold text-slate-800">Duration (minutes)
+        <input class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" max="65535" min="0" name="duration_minutes" type="number">
+      </label>
+      <button class="mt-3 text-sm font-semibold text-red-800 underline underline-offset-2" data-remove-row type="button">Remove instruction</button>
+    </li>
+  </template>
+</main>
+<script>
+  document.addEventListener("click", function (event) {
+    if (!(event.target instanceof Element)) return;
+    const addButton = event.target.closest("[data-add-row]");
+    if (addButton) {
+      const kind = addButton.getAttribute("data-add-row");
+      const rowTemplate = document.getElementById(kind + "-row-template");
+      const rows = document.querySelector('[data-edit-list="' + kind + '"]');
+      rows.appendChild(rowTemplate.content.cloneNode(true));
+      return;
+    }
+
+    const removeButton = event.target.closest("[data-remove-row]");
+    if (!removeButton) return;
+    const row = removeButton.closest("[data-edit-row]");
+    const rows = row.parentElement;
+    if (rows.children.length > 1) {
+      row.remove();
+      return;
+    }
+    row.querySelectorAll("input, select, textarea").forEach(function (field) {
+      field.value = "";
+    });
+  });
+</script>
+{{template "footer" .}}

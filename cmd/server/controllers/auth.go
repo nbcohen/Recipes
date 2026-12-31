@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -200,6 +201,12 @@ func newRouter(accounts models.AccountStore, recipes models.RecipeStore, session
 	router := chi.NewRouter()
 	router.Get("/", handler.home)
 	router.Get("/recipes", handler.recipeList)
+	router.Get("/recipes/new", handler.recipeCreateForm)
+	router.Post("/recipes/new", handler.recipeCreate)
+	router.Post("/recipes/{recipeID}/delete", handler.recipeDelete)
+	router.Get("/recipes/{recipeID}", handler.recipeView)
+	router.Get("/recipes/{recipeID}/edit", handler.recipeEdit)
+	router.Post("/recipes/{recipeID}/edit", handler.recipeEditSave)
 	router.Post("/login", handler.login)
 	router.Post("/register", handler.register)
 	router.Post("/logout", handler.logout)
@@ -225,6 +232,36 @@ func (h *authHandler) recipeList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.renderRecipes(w, session, recipes, http.StatusOK, nil)
+}
+
+func (h *authHandler) recipeView(w http.ResponseWriter, r *http.Request) {
+	_, session, err := h.sessionForRequest(w, r)
+	if err != nil {
+		slog.Error("load visitor session", "error", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	if session.Account == nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+
+	recipeID, err := strconv.ParseInt(chi.URLParam(r, "recipeID"), 10, 64)
+	if err != nil || recipeID <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	details, err := h.recipes.RecipeByID(r.Context(), recipeID)
+	if errors.Is(err, models.ErrRecipeNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		slog.Error("load recipe details", "recipe_id", recipeID, "error", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	h.renderRecipeDetails(w, session, details, http.StatusOK)
 }
 
 func (h *authHandler) home(w http.ResponseWriter, r *http.Request) {
@@ -398,6 +435,21 @@ func (h *authHandler) renderRecipes(w http.ResponseWriter, session authSession, 
 	var body bytes.Buffer
 	if err := h.renderer.RenderRecipes(&body, data); err != nil {
 		slog.Error("render recipe list", "error", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	writeHTMLResponse(w, body.Bytes(), status)
+}
+
+func (h *authHandler) renderRecipeDetails(w http.ResponseWriter, session authSession, details models.RecipeDetails, status int) {
+	data := views.RecipeDetailsPageData{
+		PageData: pageDataForSession(session, nil),
+		Details:  details,
+	}
+
+	var body bytes.Buffer
+	if err := h.renderer.RenderRecipeDetails(&body, data); err != nil {
+		slog.Error("render recipe details", "error", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}

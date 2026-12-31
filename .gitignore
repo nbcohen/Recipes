@@ -10,3 +10,6 @@ main
 # Config files
 resource/config.properties
 data/public_config.properties
+#
+# Log files
+##*.log
