@@ -1,0 +1,52 @@
+{{define "header"}}
+<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script
+  src="https://cdn.jsdelivr.net/npm/starting-point-ui@0.38.0"
+  type="module"
+></script>
+<!--      <link rel="stylesheet" href="/static/style.css"> -->
+</head>
+<body class="min-h-screen bg-gray-100">
+  <header class="bg-gradient-to-r from-blue-800 to-indigo-800 text-white">
+    <nav class="px-12 py-6 flex items-center">
+      <div class="text-4xl pr-8 font-serif">AIKISOFT</div>
+      <div class="">
+        <a class="text-lg font-semibold hover:text-blue-100 pr-8" href="/">Home</a>
+        <a class="text-lg font-semibold hover:text-blue-100 pr-8" href="/contact">Contact</a>
+        <a class="text-lg font-semibold hover:text-blue-100 pr-8" href="/faq">FAQ</a>
+        <a class="text-lg font-semibold hover:text-blue-100 pr-8" href="/recipes">Recipes</a>
+      </div>
+      <div class="flex-grow"></div>
+      <div>
+    </nav>
+  </header>
+  {{if .Errors}}
+    <div class="py-4 px-2">
+      {{range .Errors}}
+        <div class="flex closeable bg-red-100 rounded px-2 py-2 text-reg-800 mb-2">
+          <div class="flex-grow">
+            {{.}}
+          </div>
+        </div>
+      {{end}}
+    </div>
+  {{end}}
+{{end}}
+
+<!-- Page contents here -->
+
+{{define "footer"}}
+<script>
+  function closeAlert(event){
+    let closeable = event.target.closest(".closeable");
+    closeable.remove();
+  }
+</script>
+</body>
+</html>
+{{end}}
