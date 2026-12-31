@@ -8,5 +8,5 @@ main
 .env
 #
 # Config files
-config.properties
-public_config.properties
+resource/config.properties
+data/public_config.properties
