@@ -21,15 +21,16 @@ import (
 	"github.com/spf13/viper"
 )
 
-// var ctl_Recipes controllers.Ctl_Recipes
 var DataRoot string
 var dbHost string
+var dbName string
 var dbPort string
 var dbUser string
 var dbPassword string
 var GL *slog.Logger
 var GL_File *slog.Logger
 var myRouter chi.Router
+var rPort string
 var rVersion string
 
 func Init() {
@@ -52,10 +53,10 @@ func Init() {
 	}
 	DataRoot = dataRoot
 
-	dbHost, ok = (viper.Get("data.db.host")).(string)
-	dbPort, ok = (viper.Get("data.db.port")).(string)
-	dbUser, ok = (viper.Get("data.db.user")).(string)
-	dbPassword, ok = (viper.Get("data.db.password")).(string)
+	dbHost = strings.TrimSpace(viper.GetString("data.db.host"))
+	dbPort = strings.TrimSpace(viper.GetString("data.db.port"))
+	dbUser = strings.TrimSpace(viper.GetString("data.db.user"))
+	dbPassword = strings.TrimSpace(viper.GetString("data.db.password"))
 
 	viper.AddConfigPath(DataRoot)
 	viper.SetConfigName("public_config.properties")
@@ -63,8 +64,13 @@ func Init() {
 	if err != nil {
 		panic(fmt.Errorf("Fatal: Unable to read public config file"))
 	}
-	rVersion, _ = (viper.Get("data.recipe.version")).(string)
-	//csrfKey = (viper.Get("data.csrf.key")).(string)
+
+	rVersion, ok = (viper.Get("data.recipe.version")).(string)
+	rPort = strings.TrimSpace(viper.GetString("data.recipe.port"))
+	if rPort == "" {
+		rPort = "3001"
+	}
+	dbName = strings.TrimSpace(viper.GetString("data.db.name"))
 
 	sLogger.InitializeLoggers()
 
@@ -79,14 +85,16 @@ func Init() {
 	GL_File = sLogger.CreaTeFileLogger("RL", sLogger.SLOG_TEXT_LOGGER, 5, 20, 3, true, false, logFName)
 
 	sLogger.SLogPrintf(slog.LevelInfo, true, true, "Recipe version: %s", rVersion)
-	sLogger.SLogPrintf(slog.LevelInfo, true, true, "Host    : %s", dbHost)
-	sLogger.SLogPrintf(slog.LevelInfo, true, true, "Port    : %s", dbPort)
-	sLogger.SLogPrintf(slog.LevelInfo, true, true, "User    : %s", dbUser)
+	sLogger.SLogPrintf(slog.LevelInfo, true, true, "DB Host    : %s", dbHost)
+	sLogger.SLogPrintf(slog.LevelInfo, true, true, "DB Port    : %s", dbPort)
+	sLogger.SLogPrintf(slog.LevelInfo, true, true, "DB User    : %s", dbUser)
+	sLogger.SLogPrintf(slog.LevelInfo, true, true, "Web Port   : %s", rPort)
 	//sLogger.SLogPrintf(slog.LevelInfo, true, true, "Password: %s", dbPassword)
 }
 
 func main() {
 	if err := run(); err != nil {
+		sLogger.SLogPrintf(slog.LevelInfo, true, true, "Failed to start server: %v", err)
 		fmt.Fprintf(os.Stderr, "start server: %v\n", err)
 		os.Exit(1)
 	}
@@ -115,16 +123,15 @@ func run() error {
 	}
 	myRouter = router
 
-	port := viper.GetString("data.gallery.port")
-	if port == "" {
-		port = "3000"
-	}
-	address := net.JoinHostPort("", port)
+	address := net.JoinHostPort("", rPort)
 	server := &http.Server{
 		Addr:              address,
 		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
+
+	sLogger.SLogPrintf(slog.LevelInfo, true, true, "Listen at: %v", address)
+
 	if err := server.ListenAndServe(); err != nil {
 		return fmt.Errorf("listen on %s: %w", address, err)
 	}
@@ -132,26 +139,22 @@ func run() error {
 }
 
 func openUserDatabase() (*sql.DB, error) {
-	host := strings.TrimSpace(dbHost)
-	user := strings.TrimSpace(dbUser)
-	port := strings.TrimSpace(dbPort)
-	if host == "" || user == "" {
+	if dbHost == "" || dbUser == "" {
 		return nil, fmt.Errorf("database host and user must be configured")
 	}
-	if port == "" {
-		port = "3306"
+	if dbPort == "" {
+		dbPort = "3306"
 	}
 
-	databaseName := strings.TrimSpace(viper.GetString("data.db.name"))
-	if databaseName == "" {
-		databaseName = "recipes"
+	if dbName == "" {
+		dbName = "recipes"
 	}
 	config := mysqlDriver.Config{
-		User:                 user,
+		User:                 dbUser,
 		Passwd:               dbPassword,
 		Net:                  "tcp",
-		Addr:                 net.JoinHostPort(host, port),
-		DBName:               databaseName,
+		Addr:                 net.JoinHostPort(dbHost, dbPort),
+		DBName:               dbName,
 		ParseTime:            true,
 		Timeout:              5 * time.Second,
 		AllowNativePasswords: true,
