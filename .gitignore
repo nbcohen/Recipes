@@ -13,3 +13,7 @@ data/public_config.properties
 #
 # Log files
 *.log
+#
+# AI chat files
+#
+chat.json
